@@ -19,8 +19,9 @@
 /* Includes ------------------------------------------------------------------*/
 #include "main.h"
 #include <stdio.h>
+#include <stdint.h>
 #include <stdlib.h>
-
+#include "fonts.h"
 /* Private typedef -----------------------------------------------------------*/
 /* USER CODE BEGIN PTD */
 #define LCD_MIN_X   20
@@ -32,6 +33,34 @@ int apple_x = 0;
 int apple_y = 0;
 uint16_t Applesize = 10;
 uint16_t cursor_size = 10;
+
+#define MAX_SNAKE_LENGTH 100
+#define ST7735_CS_GPIO_Port  GPIOB
+#define ST7735_CS_Pin        GPIO_PIN_14
+#define ST7735_DC_GPIO_Port  GPIOB
+#define ST7735_DC_Pin        GPIO_PIN_13
+#define ST7735_RES_GPIO_Port GPIOB
+#define ST7735_RES_Pin       GPIO_PIN_15
+int snake_x[MAX_SNAKE_LENGTH];
+int snake_y[MAX_SNAKE_LENGTH];
+int snake_size = 1;
+#define LCD_MIN_X   20
+#define LCD_MAX_X   110
+#define LCD_HEIGHT  160
+
+
+#define MAX_SNAKE_LENGTH 100
+int snake_x[MAX_SNAKE_LENGTH];
+int snake_y[MAX_SNAKE_LENGTH];
+
+
+// Declare movement state globally so GameOver can reset them
+int dir_x = 0;
+int dir_y = 0;
+int old_x = 60;
+int old_y = 80;
+// Initialization before entering while(1):
+
 /* USER CODE END PTD */
 
 /* Private variables ---------------------------------------------------------*/
@@ -53,9 +82,12 @@ void LCD_CommandMode(uint8_t data);
 void LCD_Fill(uint16_t color);
 void LCD_courser(uint8_t x, uint8_t y, uint16_t color);
 void SpawnApple(void);
-void EatApple(uint8_t y, uint8_t x);
+void GameOver(int x, int y);
 uint32_t Read_ADC_Channel(ADC_HandleTypeDef *hadc, uint32_t channel);
-
+void DrawPixel(uint16_t x, uint16_t y, uint16_t color);
+void DrawChar(uint16_t x, uint16_t y, char ch, sFONT font, uint16_t color ,uint16_t bgcolor);
+void DrawString(uint16_t x, uint16_t y,  char* str, sFONT font, uint16_t color,uint16_t bgcolor);
+void LCD_SetAddressWindow(uint16_t x0, uint16_t y0, uint16_t x1, uint16_t y1);
 /* USER CODE BEGIN 0 */
 #ifdef __GNUC__
 #define PUTCHAR_PROTOTYPE int __io_putchar(int ch)
@@ -83,27 +115,33 @@ int main(void)
 
   uint32_t x_raw = 2048;
   uint32_t y_raw = 2048;
-
-  static int dir_x = 1;
-  static int dir_y = 0;
-
-  // Initialized starting position within the 60..110 range
   int old_x = 60;
   int old_y = 80;
+  static int dir_x = 0; // Starts stationary
+  static int dir_y = 0;
+  snake_x[0] = old_x;
+  snake_y[0] = old_y;
+  char scoreBuf[10];
+
   int x_center_offset = 2150;
   int y_center_offset = 1900;
   appleInField = 0;
 
+  uint32_t seed_val = Read_ADC_Channel(&hadc1, ADC_CHANNEL_1);
+  srand(seed_val);
+
+  // Draw initial snake head on screen
+  LCD_courser((uint8_t)old_x, (uint8_t)old_y, 0xF086);
+
   /* Infinite loop */
   while (1)
   {
-      // Read Joystick ADC Channels safely
       uint32_t x_sum = 0, y_sum = 0;
       int samples = 8;
 
       for(int i = 0; i < samples; i++) {
-          x_sum += Read_ADC_Channel(&hadc1, ADC_CHANNEL_1); // PA1 (X-axis)
-          y_sum += Read_ADC_Channel(&hadc1, ADC_CHANNEL_9); // PB1 (Y-axis)
+          x_sum += Read_ADC_Channel(&hadc1, ADC_CHANNEL_1); // PA1
+          y_sum += Read_ADC_Channel(&hadc1, ADC_CHANNEL_9); // PB1
       }
 
       x_raw = x_sum / samples;
@@ -117,42 +155,62 @@ int main(void)
       if (abs(x_relative) < active_deadzone) x_relative = 0;
       if (abs(y_relative) < active_deadzone) y_relative = 0;
 
-      // Directional Grid Movement Logic
+
       if (x_relative > active_deadzone && dir_x != -1)      { dir_x = 1;  dir_y = 0;  } // Right
       else if (x_relative < -active_deadzone && dir_x != 1) { dir_x = -1; dir_y = 0;  } // Left
       else if (y_relative > active_deadzone && dir_y != -1) { dir_x = 0;  dir_y = 1;  } // Down
       else if (y_relative < -active_deadzone && dir_y != 1) { dir_x = 0;  dir_y = -1; } // Up
 
-      int new_x = old_x + (dir_x * cursor_size);
-      int new_y = old_y + (dir_y * cursor_size);
-
-      // Screen Boundary Clamping (60 <= X <= 110 - size)
-      if (new_x < LCD_MIN_X) new_x = LCD_MIN_X;
-      if (new_x > (LCD_MAX_X - cursor_size)) new_x = LCD_MAX_X - cursor_size;
-
-      if (new_y < 0) new_y = 0;
-      if (new_y > (LCD_HEIGHT - cursor_size)) new_y = LCD_HEIGHT - cursor_size;
 
       if (appleInField == 0) {
           SpawnApple();
       }
 
-      if (new_x != old_x || new_y != old_y) {
-          LCD_courser((uint8_t)old_x, (uint8_t)old_y, 0xE007); // Erase old cursor
-          LCD_courser((uint8_t)new_x, (uint8_t)new_y, 0xF086); // Draw Snake Head
-          old_x = new_x;
-          old_y = new_y;
 
-          printf("X: %d, Y: %d\n", old_x, old_y);
-      }
+      if (dir_x != 0 || dir_y != 0) {
 
-      if (new_x < (apple_x + Applesize) &&
-         (new_x + cursor_size) > apple_x &&
-          new_y < (apple_y + Applesize) &&
-         (new_y + cursor_size) > apple_y)
-      {
-          appleInField = 0;
-      }
+                int new_x = old_x + (dir_x * cursor_size);
+                int new_y = old_y + (dir_y * cursor_size);
+
+
+                GameOver(new_x, new_y);
+
+
+                if (dir_x == 0 && dir_y == 0) {
+                    continue;
+                }
+
+
+                int tail_x = snake_x[snake_size - 1];
+                int tail_y = snake_y[snake_size - 1];
+
+                for (int i = snake_size - 1; i > 0; i--) {
+                    snake_x[i] = snake_x[i - 1];
+                    snake_y[i] = snake_y[i - 1];
+                }
+
+                snake_x[0] = new_x;
+                snake_y[0] = new_y;
+
+                LCD_courser((uint8_t)tail_x, (uint8_t)tail_y, 0xE007);
+                LCD_courser((uint8_t)new_x, (uint8_t)new_y, 0xF086);
+
+                old_x = new_x;
+                old_y = new_y;
+
+                // Apple Check
+                if (new_x < (apple_x + Applesize) &&
+                   (new_x + cursor_size) > apple_x &&
+                    new_y < (apple_y + Applesize) &&
+                   (new_y + cursor_size) > apple_y)
+                {
+                    snake_size++;
+                    sprintf(scoreBuf, "%d", snake_size);
+                    DrawString(60, 5, scoreBuf, Font12, 0xFFFF, 0xE007);
+                    if (snake_size > MAX_SNAKE_LENGTH) snake_size = MAX_SNAKE_LENGTH;
+                    appleInField = 0;
+                }
+            }
 
       // Game Tick Delay
       HAL_Delay(120);
@@ -393,15 +451,42 @@ void LCD_courser(uint8_t x, uint8_t y, uint16_t color) {
 void SpawnApple(void) {
     uint8_t data[] = { 0x00, 0xF8 };
 
+    // Set bounds matching your screen limits
     uint16_t MIN_X = LCD_MIN_X;
     uint16_t MAX_X = LCD_MAX_X - Applesize;
 
-    uint16_t MIN_Y = 50;
-    uint16_t MAX_Y = 100;
+    uint16_t MIN_Y = 20;
+    uint16_t MAX_Y = LCD_HEIGHT - Applesize;
+
+    uint16_t x, y;
+    int overlap;
+    int attempts = 0;
+    do {
+        overlap = 0;
+        attempts++;
 
 
-    uint16_t x = MIN_X + ((rand() % (MAX_X - MIN_X + 1)) / Applesize) * Applesize;
-    uint16_t y = MIN_Y + ((rand() % (MAX_Y - MIN_Y + 1)) / Applesize) * Applesize;
+        x = MIN_X + ((rand() % (MAX_X - MIN_X + 1)) / Applesize) * Applesize;
+        y = MIN_Y + ((rand() % (MAX_Y - MIN_Y + 1)) / Applesize) * Applesize;
+
+
+        for (int i = 0; i < snake_size; i++) {
+            if (x < (snake_x[i] + cursor_size) &&
+               (x + Applesize) > snake_x[i] &&
+                y < (snake_y[i] + cursor_size) &&
+               (y + Applesize) > snake_y[i])
+            {
+                overlap = 1;
+                break;
+            }
+        }
+
+
+        if (attempts > 100) {
+            break;
+        }
+
+    } while (overlap);
 
     uint16_t x_end = x + Applesize - 1;
     uint16_t y_end = y + Applesize - 1;
@@ -441,6 +526,94 @@ uint32_t Read_ADC_Channel(ADC_HandleTypeDef *hadc, uint32_t channel) {
     HAL_ADC_Stop(hadc);
 
     return val;
+}
+
+void GameOver(int x, int y) {
+    int is_game_over = 0;
+
+
+    if (x < LCD_MIN_X || x > (LCD_MAX_X - cursor_size) ||
+        y < 0         || y > (LCD_HEIGHT - cursor_size))
+    {
+        is_game_over = 1;
+    }
+
+
+    for (int i = 1; i < snake_size; i++) {
+        if (x == snake_x[i] && y == snake_y[i]) {
+            is_game_over = 1;
+            break;
+        }
+    }
+
+
+    if (is_game_over) {
+
+        LCD_Fill(0xF800);
+        DrawString(30, 70, "GAME OVER", Font12, 0xFFFF, 0xF800);
+
+
+        HAL_Delay(1500);
+
+
+        NVIC_SystemReset();
+    }
+}
+
+void LCD_SetAddressWindow(uint16_t x0, uint16_t y0, uint16_t x1, uint16_t y1){
+	 LCD_CommandMode(0x2A);
+	 uint8_t dataX[] ={ 0x00, x0 + 1, 0x00, x1 + 1 };
+	 for(int i=0; i<4; i++){
+
+		 LCD_DataMode(dataX[i]);
+
+	 }
+	 LCD_CommandMode(0x2B);
+	 uint8_t dataY[] ={ 0x00, y0 + 1, 0x00, y1 + 1 };
+	 for(int i=0; i<4; i++){
+
+		 LCD_DataMode(dataY[i]);
+
+	 }
+	 LCD_CommandMode(0x2C);
+}
+void DrawPixel(uint16_t x, uint16_t y, uint16_t color){
+	   LCD_SetAddressWindow(x, y, x, y);
+	   uint8_t data[] = {color & 0xFF, color >> 8};
+	      LCD_DataMode(data[0]);
+	      LCD_DataMode(data[1]);
+
+}
+
+void DrawChar(uint16_t x, uint16_t y, char ch, sFONT font, uint16_t color ,uint16_t bgcolor) {
+    uint16_t bytesPerRow = (font.Width + 7) / 8;
+    uint16_t JumpDistance = bytesPerRow * font.Height;
+    uint32_t charLocation = (ch - 32) * JumpDistance;
+
+
+    for(int i = 0; i < font.Height; i++) {
+        for(int j = 0; j < font.Width; j++) {
+
+            uint8_t byte = font.table[charLocation + (i * bytesPerRow) + (j / 8)];
+
+            if (byte & (0x80 >> (j % 8))) {
+
+                DrawPixel(x + (font.Height - 1 - i), y + j, color);
+            } else{
+            	DrawPixel(x + (font.Height - 1 - i), y + j, bgcolor);
+            }
+        }
+    }
+}
+
+void DrawString(uint16_t x, uint16_t y, char* str, sFONT font, uint16_t color,uint16_t bgcolor) {
+
+
+    while(*str) {
+        DrawChar(x, y, *str, font, color,bgcolor);
+        y += font.Width;
+        str++;
+    }
 }
 
 void Error_Handler(void)

@@ -15,10 +15,10 @@
 ../Core/Src/main.c:402:6:LCD_Fill	2
 ../Core/Src/main.c:426:6:LCD_courser	2
 ../Core/Src/main.c:451:6:SpawnApple	9
-../Core/Src/main.c:515:10:Read_ADC_Channel	1
-../Core/Src/main.c:531:6:GameOver	8
-../Core/Src/main.c:563:6:LCD_SetAddressWindow	3
-../Core/Src/main.c:580:6:DrawPixel	1
-../Core/Src/main.c:588:6:DrawChar	6
-../Core/Src/main.c:609:6:DrawString	2
-../Core/Src/main.c:619:6:Error_Handler	1
+../Core/Src/main.c:514:10:Read_ADC_Channel	1
+../Core/Src/main.c:530:6:GameOver	8
+../Core/Src/main.c:554:6:LCD_SetAddressWindow	3
+../Core/Src/main.c:571:6:DrawPixel	1
+../Core/Src/main.c:579:6:DrawChar	6
+../Core/Src/main.c:600:6:DrawString	2
+../Core/Src/main.c:610:6:Error_Handler	1

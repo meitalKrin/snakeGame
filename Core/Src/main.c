@@ -111,13 +111,13 @@ int main(void)
   MX_USART2_UART_Init();
 
   LCD_Init();
-  LCD_Fill(0xE007); // Clear restricted background area
+  LCD_Fill(0xE007);
 
   uint32_t x_raw = 2048;
   uint32_t y_raw = 2048;
   int old_x = 60;
   int old_y = 80;
-  static int dir_x = 0; // Starts stationary
+  static int dir_x = 0;
   static int dir_y = 0;
   snake_x[0] = old_x;
   snake_y[0] = old_y;
@@ -206,7 +206,7 @@ int main(void)
                 {
                     snake_size++;
                     sprintf(scoreBuf, "%d", snake_size);
-                    DrawString(60, 5, scoreBuf, Font12, 0xFFFF, 0xE007);
+                    DrawString(80, 5, scoreBuf, Font12, 0xFFFF, 0x0000);
                     if (snake_size > MAX_SNAKE_LENGTH) snake_size = MAX_SNAKE_LENGTH;
                     appleInField = 0;
                 }
@@ -451,12 +451,14 @@ void LCD_courser(uint8_t x, uint8_t y, uint16_t color) {
 void SpawnApple(void) {
     uint8_t data[] = { 0x00, 0xF8 };
 
-    // Set bounds matching your screen limits
-    uint16_t MIN_X = LCD_MIN_X;
-    uint16_t MAX_X = LCD_MAX_X - Applesize;
+    // Keep the apple at least this many pixels away from any wall
+    #define APPLE_BORDER_MARGIN 10
 
-    uint16_t MIN_Y = 20;
-    uint16_t MAX_Y = LCD_HEIGHT - Applesize;
+    uint16_t MIN_X = LCD_MIN_X + APPLE_BORDER_MARGIN;
+    uint16_t MAX_X = LCD_MAX_X - Applesize - APPLE_BORDER_MARGIN;
+
+    uint16_t MIN_Y = 20 + APPLE_BORDER_MARGIN;
+    uint16_t MAX_Y = LCD_HEIGHT - Applesize - APPLE_BORDER_MARGIN;
 
     uint16_t x, y;
     int overlap;
@@ -465,10 +467,8 @@ void SpawnApple(void) {
         overlap = 0;
         attempts++;
 
-
         x = MIN_X + ((rand() % (MAX_X - MIN_X + 1)) / Applesize) * Applesize;
         y = MIN_Y + ((rand() % (MAX_Y - MIN_Y + 1)) / Applesize) * Applesize;
-
 
         for (int i = 0; i < snake_size; i++) {
             if (x < (snake_x[i] + cursor_size) &&
@@ -480,7 +480,6 @@ void SpawnApple(void) {
                 break;
             }
         }
-
 
         if (attempts > 100) {
             break;
@@ -531,31 +530,23 @@ uint32_t Read_ADC_Channel(ADC_HandleTypeDef *hadc, uint32_t channel) {
 void GameOver(int x, int y) {
     int is_game_over = 0;
 
-
     if (x < LCD_MIN_X || x > (LCD_MAX_X - cursor_size) ||
         y < 0         || y > (LCD_HEIGHT - cursor_size))
     {
         is_game_over = 1;
     }
 
-
-    for (int i = 1; i < snake_size; i++) {
+    for (int i = 0; i < snake_size - 1; i++) {
         if (x == snake_x[i] && y == snake_y[i]) {
             is_game_over = 1;
             break;
         }
     }
 
-
     if (is_game_over) {
-
         LCD_Fill(0xF800);
         DrawString(30, 70, "GAME OVER", Font12, 0xFFFF, 0xF800);
-
-
         HAL_Delay(1500);
-
-
         NVIC_SystemReset();
     }
 }
